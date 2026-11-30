@@ -62,9 +62,9 @@ COPY --from=go-build /out/server /app/server
 COPY deploy/docker/entrypoint-selfsigned.sh /app/entrypoint-selfsigned.sh
 # Strip CRLF in case the file was checked out on Windows without .gitattributes.
 RUN mkdir -p /app/data /app/certs && sed -i 's/\r$//' /app/entrypoint-selfsigned.sh && chmod +x /app/entrypoint-selfsigned.sh
+# ALLOW_CORS stays at its default (on): the desktop app calls the API from its own origin.
 ENV APP_ADDR=:8443 \
     DB_PATH=/app/data/intercom.db \
-    ALLOW_CORS=false \
     TRUSTED_LAN_HTTP=false \
     TLS_MODE=file \
     TLS_CERT_FILE=/app/certs/tls.crt \
@@ -87,7 +87,6 @@ COPY --from=go-build /out/server /app/server
 RUN mkdir -p /app/data
 ENV APP_ADDR=:8080 \
     DB_PATH=/app/data/intercom.db \
-    ALLOW_CORS=false \
     UDP_AUDIO_ADDR=:8081 \
     WEBRTC_UDP_PORT=8082
 # 8080/tcp HTTP(S) + WebSocket, 8081/udp native (desktop app) audio relay,

@@ -695,7 +695,9 @@ impl Capture {
         let gate = self.shared.settings.gate_threshold();
         let mut peak = 0.0f32;
         for frame in data.chunks_exact(self.channels) {
-            let raw = frame[0];
+            // All channels of the chosen device, mixed: "IN 1-2" of an interface
+            // means both inputs (a mono device such as "IN 2" has one channel).
+            let raw: f32 = frame.iter().sum();
             // The latency test listens to the raw input.
             self.detect_click(raw);
             let gated = match gate {
@@ -2709,6 +2711,12 @@ mod tests {
         shared.settings.input_gain_bits.store(2.0f32.to_bits(), Ordering::Relaxed);
         capture.on_input(&[0.25, 0.0, -0.25, 0.0]);
         assert!((shared.levels.take_event().input_peak - 0.5).abs() < 1e-6);
+
+        // A two-channel device: both inputs are heard, mixed.
+        capture.on_input(&[0.0, 0.25, 0.0, -0.25]);
+        assert!((shared.levels.take_event().input_peak - 0.5).abs() < 1e-6);
+        capture.on_input(&[0.1, 0.1, 0.0, 0.0]);
+        assert!((shared.levels.take_event().input_peak - 0.4).abs() < 1e-6);
 
         // Gate closed for a quiet signal: nothing passes.
         shared.settings.gate_enabled.store(true, Ordering::Relaxed);
