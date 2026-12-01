@@ -20,6 +20,13 @@ describe("useNativeAudio in the desktop app", () => {
     delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
   });
 
+  it("returns the same object across renders", () => {
+    const { result, rerender } = renderHook(() => useNativeAudio());
+    const first = result.current;
+    rerender();
+    expect(result.current).toBe(first);
+  });
+
   it("detects the app without the global Tauri API", () => {
     const { result } = renderHook(() => useNativeAudio());
     expect(result.current.isNative).toBe(true);

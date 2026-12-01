@@ -489,10 +489,14 @@ export function StationIntercomView(props: StationIntercomViewProps) {
       }
     },
   });
+  // Without a talk channel nothing goes on air, so the button stays idle.
+  const hasTalkTarget = talkRoomIds.some((roomId) =>
+    canRoleSendToRoom(roomId, appData.self.roleId),
+  );
   const mainPttButton = (
     <button
       key="ptt"
-      className={`station-ptt hold-button ${pttPressed ? "active" : ""}`}
+      className={`station-ptt hold-button ${pttPressed && hasTalkTarget ? "active" : ""}`}
       {...mainPttButtonProps}
     >
       <Icon name="mic" size={22} />
@@ -692,7 +696,16 @@ export function StationIntercomView(props: StationIntercomViewProps) {
                       })
                     : {};
 
-                const listenerCount = roomListenerCounts[room.id] ?? 0;
+                // The server counts everyone listening, you included.
+                const others = Math.max(
+                  0,
+                  (roomListenerCounts[room.id] ?? 0) -
+                    (listening && canListen ? 1 : 0),
+                );
+                const othersText =
+                  others === 0
+                    ? "nobody else"
+                    : `${others} other${others === 1 ? "" : "s"}`;
                 const talkButtonClassName = `station-card-head ${
                   enableDirectPpt ? "hold-button " : ""
                 }${
@@ -727,13 +740,13 @@ export function StationIntercomView(props: StationIntercomViewProps) {
                       : receiving
                         ? "Someone is talking"
                         : !enableDirectPpt && talking && canTalk
-                          ? "Selected for talk"
+                          ? `${othersText[0].toUpperCase()}${othersText.slice(1)} listening`
                           : listening && canListen
-                            ? `${isForced ? "Always listening" : "Listening"} · ${listenerCount}`
+                            ? `${isForced ? "Always listening" : "Listening"} · ${othersText}`
                             : canListen
-                              ? "Not listening"
+                              ? `Not listening · ${othersText} listening`
                               : canTalk
-                                ? "Talk only"
+                                ? `Talk only · ${othersText} listening`
                                 : "No access";
                 const armed =
                   !onAir &&

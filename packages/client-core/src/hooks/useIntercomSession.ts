@@ -1692,6 +1692,7 @@ export function useIntercomSession({
       if (clipTimer !== null) window.clearTimeout(clipTimer);
       setPerformanceIncomingActive(false);
       setPerformanceInputLevelDbFs(meterDbFsFloor);
+      setPerformanceInputClipping(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [performanceModeActive, nativeAudio]);

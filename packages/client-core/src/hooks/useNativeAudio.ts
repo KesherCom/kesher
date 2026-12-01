@@ -14,7 +14,7 @@
  * When NOT running in Tauri the hook is a no-op: all audio continues to flow
  * through the browser RTCPeerConnection path in useIntercomSession.
  */
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { isTauri, tauriInvoke, tauriListen } from "../lib/tauri";
 
 // ── Public types ──────────────────────────────────────────────────────────────
@@ -159,15 +159,15 @@ export function useNativeAudio(
 
     let cancelled = false;
 
-    tauriListen<NativeAudioLevelEvent>("audio_level_meter", onLevelMeter).then(
-      (unlisten) => {
+    tauriListen<NativeAudioLevelEvent>("audio_level_meter", onLevelMeter)
+      .then((unlisten) => {
         if (cancelled) {
           unlisten();
         } else {
           unlistenRef.current = unlisten;
         }
-      },
-    ).catch((err) => console.error("[native-audio] level events:", err));
+      })
+      .catch((err) => console.error("[native-audio] level events:", err));
 
     return () => {
       cancelled = true;
@@ -422,23 +422,46 @@ export function useNativeAudio(
     }
   }, [isNative]);
 
-  return {
-    isNative,
-    probePerformanceMode,
-    measurePerformanceLatency,
-    listDevices,
-    handleOffer,
-    setPtt,
-    setInputGain,
-    setAudioGate,
-    setOutputGains,
-    setOutputDevice,
-    stopEngine,
-    startPerformanceEngine,
-    stopPerformanceEngine,
-    setPerformanceMic,
-    setPerformanceOutputGains,
-    setPerformanceVad,
-    subscribePerformanceLevels,
-  };
+  // One stable object: effects depend on it, and a new object per render
+  // re-ran them on every level event (meter reset to -inf, "Too loud" stuck).
+  return useMemo(
+    () => ({
+      isNative,
+      probePerformanceMode,
+      measurePerformanceLatency,
+      listDevices,
+      handleOffer,
+      setPtt,
+      setInputGain,
+      setAudioGate,
+      setOutputGains,
+      setOutputDevice,
+      stopEngine,
+      startPerformanceEngine,
+      stopPerformanceEngine,
+      setPerformanceMic,
+      setPerformanceOutputGains,
+      setPerformanceVad,
+      subscribePerformanceLevels,
+    }),
+    [
+      isNative,
+      probePerformanceMode,
+      measurePerformanceLatency,
+      listDevices,
+      handleOffer,
+      setPtt,
+      setInputGain,
+      setAudioGate,
+      setOutputGains,
+      setOutputDevice,
+      stopEngine,
+      startPerformanceEngine,
+      stopPerformanceEngine,
+      setPerformanceMic,
+      setPerformanceOutputGains,
+      setPerformanceVad,
+      subscribePerformanceLevels,
+    ],
+  );
 }

@@ -161,6 +161,27 @@ function EditableDeck({
 }
 
 describe("StationIntercomView", () => {
+  it("lights hold to talk only when a channel is selected for talk", () => {
+    const { rerender } = render(
+      <StationIntercomView {...baseProps} pttPressed talkRoomIds={[]} />,
+    );
+    const hold = screen.getByRole("button", { name: "Hold to talk" });
+    expect(hold).not.toHaveClass("active");
+    rerender(<StationIntercomView {...baseProps} pttPressed />);
+    expect(hold).toHaveClass("active");
+  });
+
+  it("shows how many others listen instead of 'selected for talk'", () => {
+    render(
+      <StationIntercomView
+        {...baseProps}
+        listenRoomIds={[]}
+        roomListenerCounts={{ "room-1": 2 }}
+      />,
+    );
+    expect(screen.getByText("2 others listening")).toBeInTheDocument();
+  });
+
   it("toggles always-on from the switch control", async () => {
     const user = userEvent.setup();
     const setAlwaysOn = vi.fn();
@@ -389,11 +410,15 @@ describe("StationIntercomView", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Louder/ })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Pages" }));
-    expect(screen.getByRole("radio", { name: /Next page/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole("radio", { name: /Next page/ }),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("radio", { name: /Previous page/ }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /Open a folder or page/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole("radio", { name: /Open a folder or page/ }),
+    ).toBeInTheDocument();
   });
 
   it("makes a folder from a key: it gets a tab and Back on key 1", async () => {
@@ -404,11 +429,15 @@ describe("StationIntercomView", () => {
     await user.click(screen.getByRole("button", { name: /Stream Deck/ }));
     await user.click(screen.getByRole("button", { name: "Deck key 5" }));
     await user.click(screen.getByRole("button", { name: "Pages" }));
-    await user.click(screen.getByRole("radio", { name: /Open a folder or page/ }));
+    await user.click(
+      screen.getByRole("radio", { name: /Open a folder or page/ }),
+    );
     await user.selectOptions(screen.getByLabelText("Key page"), "New folder…");
 
     const last = onChange.mock.calls[onChange.mock.calls.length - 1]?.[0];
-    const folder = last?.pages?.find((p: { parentPage?: number }) => p.parentPage === 0);
+    const folder = last?.pages?.find(
+      (p: { parentPage?: number }) => p.parentPage === 0,
+    );
     expect(folder).toBeDefined();
     expect(last?.pages?.[0]?.buttons?.[4]?.action).toEqual({
       type: "page_jump",
