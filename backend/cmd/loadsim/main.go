@@ -52,7 +52,7 @@ import (
 const (
 	framePeriod  = 5 * time.Millisecond
 	rtpTSStep    = 240 // 5 ms at 48 kHz
-	payloadBytes = 40  // about a 5 ms Opus frame at 48 kbit/s
+	payloadBytes = 60  // a 5 ms Opus frame at 96 kbit/s (the native engine's bitrate)
 	opusTOC5ms   = 17 << 3
 	probeRoom    = "livestream"
 	foh          = "foh"

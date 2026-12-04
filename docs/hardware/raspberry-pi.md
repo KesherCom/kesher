@@ -202,6 +202,8 @@ sudo apt purge kesher-node                               # removes everything (n
 | Connected, but nobody hears the node | Mic level (`alsamixer`), push to talk without a button, or the role has no talk party line (the log says so). |
 | The node hears nothing | The role has no listen party line, or UDP port 8081 is blocked between node and server. |
 | Clicks or dropouts | Check the minute summary in the journal (`lost/concealed`, `underruns`). On a Pi 3 try another USB port; prefer cable over Wi-Fi. |
+| Crackle with a USB card on an old (USB 1.1) controller | Give the card a larger buffer with a drop-in, `sudo systemctl edit kesher-node`: `[Service]` / `Environment=KESHER_NATIVE_HW_BUFFER=240` (or `480`). Use a multiple of 240 (one 5 ms frame): other sizes such as 256 made the latency jitter by several ms. Default is 128. |
+| High whine (1, 3, 5 … 8 kHz) | Electrical noise from the USB bus, usually a ground loop: try another USB port, or put all devices on one power strip. |
 | `could not enable real-time scheduling` | Running by hand instead of as the service; harmless for tests. |
 
 ## Measurements

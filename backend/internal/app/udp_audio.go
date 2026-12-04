@@ -32,8 +32,8 @@ package app
 // HEARTBEAT carries no payload and must be sent at least once per second by
 // the native client to keep the relay's address binding fresh.
 //
-// AUDIO carries a single Opus frame (typically 30..100 bytes for 5 ms @
-// 48 kbps CBR). We never send packets larger than 1200 bytes.
+// AUDIO carries a single Opus frame (about 60 bytes for 5 ms @ 96 kbps from
+// the native engine). We never send packets larger than 1200 bytes.
 //
 // Authentication is intentionally light: a session token (32+ characters from
 // the auth manager) gives the holder send/receive rights for that token.

@@ -55,8 +55,10 @@ const DEFAULT_FRAME_SAMPLES: usize = 240;
 const ALLOWED_FRAME_SAMPLES: [usize; 3] = [120, 240, 480];
 /// Hardware-buffer wish size; the driver may round up or reject it.
 pub const NATIVE_HW_BUFFER_SAMPLES: u32 = 128;
-/// Default Opus bitrate for the performance profile.
-pub const NATIVE_OPUS_BITRATE: i32 = 48_000;
+/// Default Opus bitrate for the performance profile. With 5 ms frames,
+/// 48 kbit/s left audible noise (24 dB below a tone); from 96 kbit/s the
+/// codec is as clean as the sound cards (42 dB, see `codec_noise` below).
+pub const NATIVE_OPUS_BITRATE: i32 = 96_000;
 
 /// UDP wire-format constants — mirror the Go side `udp_audio.go`.
 const UDP_MAGIC: &[u8; 4] = b"KSHR";
@@ -2788,5 +2790,58 @@ mod tests {
         }
         stop_engine(&state).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+}
+
+#[cfg(test)]
+mod codec_noise {
+    use super::*;
+
+    /// Diagnostic, not a pass/fail test: how much noise the Opus settings of
+    /// the engine add to a pure tone. Run:
+    /// `cargo test -p kesher-audio --lib codec_noise -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn opus_tone_noise_by_bitrate() {
+        let frame = 240;
+        let freq = 659.3f32;
+        let n = NATIVE_SAMPLE_RATE as usize * 2;
+        let input: Vec<f32> = (0..n).map(|i| 0.25 * (2.0 * std::f32::consts::PI * freq * i as f32 / 48_000.0).sin()).collect();
+        for (app, app_name) in [(Application::LowDelay, "LowDelay"), (Application::Audio, "Audio")] {
+            for bitrate in [32_000, 48_000, 64_000, 96_000, 128_000] {
+                let mut enc = Encoder::new(NATIVE_SAMPLE_RATE, Channels::Mono, app).unwrap();
+                enc.set_bitrate(opus::Bitrate::Bits(bitrate)).unwrap();
+                enc.set_inband_fec(true).unwrap();
+                enc.set_packet_loss_perc(5).unwrap();
+                let mut dec = Decoder::new(NATIVE_SAMPLE_RATE, Channels::Mono).unwrap();
+                let mut out = Vec::with_capacity(n);
+                let mut pkt = [0u8; MAX_OPUS_PACKET];
+                let mut pcm = vec![0f32; frame];
+                for chunk in input.chunks_exact(frame) {
+                    let len = enc.encode_float(chunk, &mut pkt).unwrap();
+                    let got = dec.decode_float(&pkt[..len], &mut pcm, false).unwrap();
+                    out.extend_from_slice(&pcm[..got]);
+                }
+                // Steady part, delay-free comparison via the tone's own projection.
+                let seg = &out[n / 2..];
+                let (mut s, mut c) = (0f64, 0f64);
+                for (i, &v) in seg.iter().enumerate() {
+                    let ph = 2.0 * std::f64::consts::PI * freq as f64 * i as f64 / 48_000.0;
+                    s += v as f64 * ph.sin();
+                    c += v as f64 * ph.cos();
+                }
+                let k = 2.0 / seg.len() as f64;
+                let (a, b) = (s * k, c * k);
+                let mut resid = 0f64;
+                let mut total = 0f64;
+                for (i, &v) in seg.iter().enumerate() {
+                    let ph = 2.0 * std::f64::consts::PI * freq as f64 * i as f64 / 48_000.0;
+                    let tone = a * ph.sin() + b * ph.cos();
+                    resid += (v as f64 - tone).powi(2);
+                    total += (v as f64).powi(2);
+                }
+                println!("{app_name:8} {:>4} kbit/s: noise {:6.1} dB below the tone", bitrate / 1000, 10.0 * (total / resid).log10());
+            }
+        }
     }
 }

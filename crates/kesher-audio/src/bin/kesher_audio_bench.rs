@@ -53,7 +53,7 @@ const WINDOW: usize = 240;
 const DROPOUT_RMS: f32 = 0.03;
 const DEGRADED_RMS: f32 = 0.10;
 /// Windows whose tone-fit SNR is below this count as distorted (PLC
-/// artifacts, clicks, partial gaps). Clean Opus at 48 kbit/s stays well above.
+/// artifacts, clicks, partial gaps). Clean Opus at 96 kbit/s stays well above.
 const DISTORTED_SNR_DB: f64 = 20.0;
 const TONE_HZ: f64 = 440.0;
 
