@@ -59,6 +59,8 @@ pub const NATIVE_HW_BUFFER_SAMPLES: u32 = 128;
 /// 48 kbit/s left audible noise (24 dB below a tone); from 96 kbit/s the
 /// codec is as clean as the sound cards (42 dB, see `codec_noise` below).
 pub const NATIVE_OPUS_BITRATE: i32 = 96_000;
+/// Bitrate with 2.5 ms frames.
+pub const NATIVE_OPUS_BITRATE_SHORT_FRAMES: i32 = 128_000;
 
 /// UDP wire-format constants — mirror the Go side `udp_audio.go`.
 const UDP_MAGIC: &[u8; 4] = b"KSHR";
@@ -89,6 +91,8 @@ const MAX_EXPAND_RUN: u32 = 4;
 /// drift). Short, because the excess is real delay every listener hears.
 const LATENCY_WINDOW_SAMPLES: u64 = 12_000;
 /// Time without a jitter underrun before the target shrinks by 0.5 ms.
+/// (1 s was tried: the target then oscillated between 2 and 3 ms with an
+/// underrun every few seconds, audible as concealment.)
 const TARGET_DECAY_SAMPLES: u64 = 3 * 48_000;
 const TARGET_DECAY_STEP: usize = 24;
 /// Smallest target increase after a jitter underrun (1 ms).
@@ -678,7 +682,57 @@ struct Capture {
     gate_envelope: f32,
     gate_attack: f32,
     gate_release: f32,
+    tap: WavTap,
     shared: Arc<Shared>,
+}
+
+/// Diagnostic recorder. With KESHER_DEBUG_WAV_DIR set, the first
+/// DEBUG_WAV_SECONDS of a stream are written to <dir>/<name> as a 48 kHz mono
+/// WAV, to find where in the engine a sound is changed. Off by default.
+struct WavTap {
+    buf: Vec<f32>,
+    path: Option<std::path::PathBuf>,
+}
+
+const DEBUG_WAV_SECONDS: usize = 60;
+
+impl WavTap {
+    fn new(name: &str) -> Self {
+        let path = std::env::var_os("KESHER_DEBUG_WAV_DIR").map(|dir| std::path::Path::new(&dir).join(name));
+        // Allocated up front: push never allocates in the audio thread.
+        let cap = if path.is_some() { DEBUG_WAV_SECONDS * NATIVE_SAMPLE_RATE as usize } else { 0 };
+        Self { buf: Vec::with_capacity(cap), path }
+    }
+
+    fn push(&mut self, sample: f32) {
+        if self.path.is_none() {
+            return;
+        }
+        if self.buf.len() < self.buf.capacity() {
+            self.buf.push(sample);
+            return;
+        }
+        let (path, buf) = (self.path.take().unwrap(), std::mem::take(&mut self.buf));
+        std::thread::spawn(move || {
+            let mut bytes = Vec::with_capacity(44 + buf.len() * 2);
+            let data_len = (buf.len() * 2) as u32;
+            bytes.extend_from_slice(b"RIFF");
+            bytes.extend_from_slice(&(36 + data_len).to_le_bytes());
+            bytes.extend_from_slice(b"WAVEfmt ");
+            for v in [16u32, 1 | (1 << 16), NATIVE_SAMPLE_RATE, NATIVE_SAMPLE_RATE * 2, 2 | (16 << 16)] {
+                bytes.extend_from_slice(&v.to_le_bytes());
+            }
+            bytes.extend_from_slice(b"data");
+            bytes.extend_from_slice(&data_len.to_le_bytes());
+            for v in buf {
+                bytes.extend_from_slice(&((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
+            }
+            match std::fs::write(&path, bytes) {
+                Ok(()) => log::info!("[native] debug wav written: {}", path.display()),
+                Err(e) => log::warn!("[native] debug wav {}: {e}", path.display()),
+            }
+        });
+    }
 }
 
 /// One-pole smoothing coefficient for a time constant at 48 kHz.
@@ -700,6 +754,7 @@ impl Capture {
             // All channels of the chosen device, mixed: "IN 1-2" of an interface
             // means both inputs (a mono device such as "IN 2" has one channel).
             let raw: f32 = frame.iter().sum();
+            self.tap.push(raw);
             // The latency test listens to the raw input.
             self.detect_click(raw);
             let gated = match gate {
@@ -924,7 +979,10 @@ fn new_capture(
 ) -> Result<Capture, String> {
     let mut encoder = Encoder::new(NATIVE_SAMPLE_RATE, Channels::Mono, Application::LowDelay)
         .map_err(|e| format!("opus encoder: {e}"))?;
-    let _ = encoder.set_bitrate(opus::Bitrate::Bits(NATIVE_OPUS_BITRATE));
+    // 2.5 ms frames need more bits for the same quality (tone 32 vs 42 dB
+    // below at 96 kbit/s, see codec_noise).
+    let bitrate = if frame_samples <= 120 { NATIVE_OPUS_BITRATE_SHORT_FRAMES } else { NATIVE_OPUS_BITRATE };
+    let _ = encoder.set_bitrate(opus::Bitrate::Bits(bitrate));
     let _ = encoder.set_inband_fec(true);
     let _ = encoder.set_packet_loss_perc(5);
     Ok(Capture {
@@ -958,6 +1016,7 @@ fn new_capture(
         gate_envelope: 0.0,
         gate_attack: smoothing_coefficient(GATE_ATTACK_MS),
         gate_release: smoothing_coefficient(GATE_RELEASE_MS),
+        tap: WavTap::new("capture.wav"),
         shared: Arc::clone(shared),
     })
 }
@@ -1185,6 +1244,7 @@ impl Source {
 
     fn insert(&mut self, pkt: &RxPacket, stats: &Stats) {
         self.idle_samples = 0;
+        let first_packet = !self.have_any;
         if !self.have_any {
             self.have_any = true;
             self.next_seq = pkt.sequence;
@@ -1219,6 +1279,11 @@ impl Source {
         let payload = &pkt.data[..pkt.len as usize];
         if let Ok(n) = self.decoder.get_nb_samples(payload) {
             if n > 0 && n <= MAX_DECODED_SAMPLES {
+                if first_packet && self.target == DEFAULT_FRAME_SAMPLES && n < DEFAULT_FRAME_SAMPLES {
+                    // Senders with short frames start at one of their frames,
+                    // not at the 5 ms default.
+                    self.target = n.max(TARGET_FLOOR_SAMPLES);
+                }
                 self.frame_samples = n;
             }
         }
@@ -1430,6 +1495,7 @@ struct Playback {
     mix: Vec<f32>,
     scratch: Vec<f32>,
     channels: usize,
+    tap: WavTap,
     shared: Arc<Shared>,
 }
 
@@ -1442,6 +1508,7 @@ impl Playback {
             mix: vec![0.0; MIX_CHUNK],
             scratch: vec![0.0; MAX_DECODED_SAMPLES],
             channels,
+            tap: WavTap::new("playback.wav"),
             shared,
         })
     }
@@ -1470,6 +1537,7 @@ impl Playback {
             mix,
             scratch,
             shared,
+            tap,
             ..
         } = self;
         let stats = &shared.stats;
@@ -1496,6 +1564,7 @@ impl Playback {
                     clipped += 1;
                 }
                 let v = soft_limit(v);
+                tap.push(v);
                 output_peak = output_peak.max(v.abs());
                 let base = (done + i) * channels;
                 out[base..base + channels].fill(v);
@@ -2430,6 +2499,46 @@ mod tests {
     }
 
     #[test]
+    fn debug_wav_tap_writes_a_wav_when_full() {
+        let path = std::env::temp_dir().join(format!("kesher-tap-{}.wav", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let mut tap = WavTap { buf: Vec::with_capacity(4), path: Some(path.clone()) };
+        for v in [0.0, 0.5, -0.5, 1.0, 0.25] {
+            tap.push(v); // the fifth sample finds the buffer full and writes it
+        }
+        let mut bytes = Vec::new();
+        for _ in 0..100 {
+            if let Ok(b) = std::fs::read(&path) {
+                if b.len() == 44 + 8 {
+                    bytes = b;
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(&bytes[..4], b"RIFF");
+        assert_eq!(i16::from_le_bytes([bytes[46], bytes[47]]), 16383);
+        assert!(tap.path.is_none(), "written once");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn short_frame_sender_starts_at_one_of_its_frames() {
+        let stats = Stats::default();
+        let mut src = Source::new().unwrap();
+        src.activate(1);
+        let frames = encode_frames(1, 120);
+        src.insert(&rx(1, 0, &frames[0]), &stats);
+        assert_eq!(src.target, 120, "2.5 ms frames: target 2.5 ms, not the 5 ms default");
+
+        let mut src = Source::new().unwrap();
+        src.activate(2);
+        let frames = encode_frames(1, 240);
+        src.insert(&rx(2, 0, &frames[0]), &stats);
+        assert_eq!(src.target, DEFAULT_FRAME_SAMPLES);
+    }
+
+    #[test]
     fn sender_restart_with_lower_sequence_plays_again() {
         let stats = Stats::default();
         let settings = Settings::default();
@@ -2803,7 +2912,7 @@ mod codec_noise {
     #[test]
     #[ignore]
     fn opus_tone_noise_by_bitrate() {
-        let frame = 240;
+        let frame: usize = std::env::var("KESHER_CODEC_FRAME").ok().and_then(|v| v.parse().ok()).unwrap_or(240);
         let freq = 659.3f32;
         let n = NATIVE_SAMPLE_RATE as usize * 2;
         let input: Vec<f32> = (0..n).map(|i| 0.25 * (2.0 * std::f32::consts::PI * freq * i as f32 / 48_000.0).sin()).collect();
@@ -2843,5 +2952,40 @@ mod codec_noise {
                 println!("{app_name:8} {:>4} kbit/s: noise {:6.1} dB below the tone", bitrate / 1000, 10.0 * (total / resid).log10());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod codec_file {
+    use super::*;
+
+    /// Diagnostic: encodes a 48 kHz mono 16-bit WAV (KESHER_CODEC_IN) with the
+    /// engine's Opus settings and writes the decoded audio to KESHER_CODEC_OUT.
+    /// `cargo test -p kesher-audio --lib codec_file -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn opus_round_trip_of_a_wav() {
+        let (Ok(inp), Ok(out)) = (std::env::var("KESHER_CODEC_IN"), std::env::var("KESHER_CODEC_OUT")) else {
+            return;
+        };
+        let data = std::fs::read(&inp).unwrap();
+        let pcm: Vec<f32> = data[44..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
+        let mut enc = Encoder::new(NATIVE_SAMPLE_RATE, Channels::Mono, Application::LowDelay).unwrap();
+        enc.set_bitrate(opus::Bitrate::Bits(NATIVE_OPUS_BITRATE)).unwrap();
+        enc.set_inband_fec(true).unwrap();
+        enc.set_packet_loss_perc(5).unwrap();
+        let mut dec = Decoder::new(NATIVE_SAMPLE_RATE, Channels::Mono).unwrap();
+        let mut pkt = [0u8; MAX_OPUS_PACKET];
+        let mut frame = [0f32; 240];
+        let mut bytes = data[..44].to_vec();
+        for chunk in pcm.chunks_exact(240) {
+            let len = enc.encode_float(chunk, &mut pkt).unwrap();
+            let n = dec.decode_float(&pkt[..len], &mut frame, false).unwrap();
+            for &v in &frame[..n] {
+                bytes.extend_from_slice(&((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
+            }
+        }
+        std::fs::write(&out, bytes).unwrap();
+        println!("wrote {out}");
     }
 }

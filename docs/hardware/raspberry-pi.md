@@ -204,6 +204,8 @@ sudo apt purge kesher-node                               # removes everything (n
 | Clicks or dropouts | Check the minute summary in the journal (`lost/concealed`, `underruns`). On a Pi 3 try another USB port; prefer cable over Wi-Fi. |
 | Crackle with a USB card on an old (USB 1.1) controller | Give the card a larger buffer with a drop-in, `sudo systemctl edit kesher-node`: `[Service]` / `Environment=KESHER_NATIVE_HW_BUFFER=240` (or `480`). Use a multiple of 240 (one 5 ms frame): other sizes such as 256 made the latency jitter by several ms. Default is 128. |
 | High whine (1, 3, 5 … 8 kHz) | Electrical noise from the USB bus, usually a ground loop: try another USB port, or put all devices on one power strip. |
+| Lowest latency on a wired LAN | `KESHER_NATIVE_FRAME_MS=2.5` in the drop-in (default 5): about 5 ms less mouth to ear, needs a sound card that runs with the default 128-sample buffer (onboard HD audio did, a USB 1.1 adapter did not). Opus then runs at 128 instead of 96 kbit/s. |
+| Finding where a sound changes | `KESHER_DEBUG_WAV_DIR=/var/lib/kesher-node/debug` in the drop-in writes the first 60 s after each start of the mic input (`capture.wav`) and the mixed output (`playback.wav`). Remove it afterwards. |
 | `could not enable real-time scheduling` | Running by hand instead of as the service; harmless for tests. |
 
 ## Measurements
