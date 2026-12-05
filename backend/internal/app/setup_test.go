@@ -79,3 +79,29 @@ func TestFirstRunSetupKeepsExampleAndIsOffByDefault(t *testing.T) {
 		t.Fatal("example start keeps the seeded roles")
 	}
 }
+
+func TestAdminPINLockoutAfterWrongGuesses(t *testing.T) {
+	s := newDeviceTestServer(t)
+	login := func(pin string) int {
+		return setupCall(s, http.MethodPost, "/api/admin/login", `{"pin":"`+pin+`"}`, s.handleAdminLogin).Code
+	}
+	for i := 0; i < pinMaxFails; i++ {
+		if code := login("000000"); code != http.StatusForbidden {
+			t.Fatalf("wrong PIN %d: expected 403, got %d", i, code)
+		}
+	}
+	if code := login("123456"); code != http.StatusTooManyRequests {
+		t.Fatalf("even the right PIN waits after %d wrong ones, got %d", pinMaxFails, code)
+	}
+	// After the lockout the right PIN works and clears the count.
+	for ip, f := range s.pinGuard.fails {
+		f.last = f.last.Add(-pinLockout)
+		s.pinGuard.fails[ip] = f
+	}
+	if code := login("123456"); code != http.StatusOK {
+		t.Fatalf("after the lockout: expected 200, got %d", code)
+	}
+	if len(s.pinGuard.fails) != 0 {
+		t.Fatal("a correct PIN clears the failures")
+	}
+}

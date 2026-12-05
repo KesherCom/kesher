@@ -32,29 +32,30 @@ type AckSettings struct {
 var errCompanionUserNotAllowed = errors.New("companion target user is not allowed")
 
 type Server struct {
-	cfg                              Config
-	logger                           *slog.Logger
-	adminLogs                        *adminLogStore
-	store                            *Store
-	sessions                         *SessionManager
-	sessionMu                        sync.Mutex
-	hub                              *Hub
-	media                            *MediaManager
-	telegram                         *TelegramBot
-	certMagic                        tlsProvider
-	httpSrv                          *http.Server
-	redirectSrv                      *http.Server
-	upgrader                         websocket.Upgrader
-	ackMu                            sync.RWMutex
-	ackEnabled                       bool
-	ackSet                           bool
-	companionMu                      sync.RWMutex
-	companionWS                      map[string]map[chan CompanionCommandResult]struct{}
-	companionState                   map[string]map[chan struct{}]struct{}
-	companionPageByRole              map[string]int
+	cfg                 Config
+	logger              *slog.Logger
+	adminLogs           *adminLogStore
+	store               *Store
+	sessions            *SessionManager
+	sessionMu           sync.Mutex
+	pinGuard            pinGuard
+	hub                 *Hub
+	media               *MediaManager
+	telegram            *TelegramBot
+	certMagic           tlsProvider
+	httpSrv             *http.Server
+	redirectSrv         *http.Server
+	upgrader            websocket.Upgrader
+	ackMu               sync.RWMutex
+	ackEnabled          bool
+	ackSet              bool
+	companionMu         sync.RWMutex
+	companionWS         map[string]map[chan CompanionCommandResult]struct{}
+	companionState      map[string]map[chan struct{}]struct{}
+	companionPageByRole map[string]int
 	// companionHeldButtons: the key config a press went down on, by
 	// "<target>:<index>", so its release acts on the same key.
-	companionHeldButtons map[string]StreamDeckButtonConfig
+	companionHeldButtons             map[string]StreamDeckButtonConfig
 	companionHeldTargets             map[string]string
 	companionPendingCallByUser       map[string]bool
 	companionPendingCallerByUser     map[string]string
@@ -3424,7 +3425,7 @@ func NewServer(cfg Config) (*Server, error) {
 		companionWS:                      make(map[string]map[chan CompanionCommandResult]struct{}),
 		companionState:                   make(map[string]map[chan struct{}]struct{}),
 		companionPageByRole:              make(map[string]int),
-		companionHeldButtons: make(map[string]StreamDeckButtonConfig),
+		companionHeldButtons:             make(map[string]StreamDeckButtonConfig),
 		companionHeldTargets:             make(map[string]string),
 		companionPendingCallByUser:       make(map[string]bool),
 		companionPendingCallerByUser:     make(map[string]string),
@@ -3531,8 +3532,6 @@ func NewServer(cfg Config) (*Server, error) {
 	mux.HandleFunc("/api/companion/discovery", s.handleCompanionDiscovery)
 	mux.HandleFunc("/api/companion/ws", s.handleCompanionWS)
 	mux.HandleFunc("/api/image-stream", s.HandleImageStreamWebSocket)
-	mux.HandleFunc("/api/debug/button-image", s.HandleDebugButtonImage)
-	mux.HandleFunc("/api/debug/button-image-preview", s.HandleDebugButtonImagePreview)
 	mux.HandleFunc("/api/telegram/webhook", s.handleTelegramWebhook)
 	mux.HandleFunc("/api/admin/telegram", s.withAuth(s.handleAdminTelegram))
 	mux.HandleFunc("/api/admin/telegram/", s.withAuth(s.handleAdminTelegramByID))
@@ -3898,14 +3897,7 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "finish the setup first", http.StatusForbidden)
 		return
 	}
-	configuredPIN, err := s.store.GetAdminPIN(r.Context())
-	if err != nil || strings.TrimSpace(configuredPIN) == "" {
-		http.Error(w, "admin pin unavailable", http.StatusForbidden)
-		return
-	}
-	presentedPIN := strings.TrimSpace(req.PIN)
-	if subtle.ConstantTimeCompare([]byte(presentedPIN), []byte(configuredPIN)) != 1 {
-		http.Error(w, "forbidden", http.StatusForbidden)
+	if !s.checkAdminPIN(w, r, req.PIN) {
 		return
 	}
 	session := s.sessions.Create(User{Username: "admin"})
@@ -5031,17 +5023,74 @@ func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request, _ Session)
 		http.Error(w, "finish the setup first", http.StatusForbidden)
 		return false
 	}
+	return s.checkAdminPIN(w, r, r.Header.Get("X-Admin-Pin"))
+}
+
+// checkAdminPIN compares the presented PIN and writes the error response.
+// After pinMaxFails wrong PINs an address waits pinLockout, so the 6-digit
+// PIN cannot be guessed by trying them all.
+func (s *Server) checkAdminPIN(w http.ResponseWriter, r *http.Request, presented string) bool {
+	ip, now := remoteIP(r), time.Now()
+	if s.pinGuard.blocked(ip, now) {
+		http.Error(w, "too many wrong PINs, try again in a minute", http.StatusTooManyRequests)
+		return false
+	}
 	configuredPIN, err := s.store.GetAdminPIN(r.Context())
 	if err != nil || strings.TrimSpace(configuredPIN) == "" {
 		http.Error(w, "admin pin unavailable", http.StatusForbidden)
 		return false
 	}
-	presentedPIN := strings.TrimSpace(r.Header.Get("X-Admin-Pin"))
-	if subtle.ConstantTimeCompare([]byte(presentedPIN), []byte(configuredPIN)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(strings.TrimSpace(presented)), []byte(configuredPIN)) != 1 {
+		s.pinGuard.fail(ip, now)
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return false
 	}
+	s.pinGuard.succeed(ip)
 	return true
+}
+
+const (
+	pinMaxFails = 5
+	pinLockout  = time.Minute
+)
+
+// pinGuard counts wrong admin PINs per remote address.
+type pinGuard struct {
+	mu    sync.Mutex
+	fails map[string]pinFails
+}
+
+type pinFails struct {
+	n    int
+	last time.Time
+}
+
+func (g *pinGuard) blocked(ip string, now time.Time) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	f := g.fails[ip]
+	return f.n >= pinMaxFails && now.Sub(f.last) < pinLockout
+}
+
+func (g *pinGuard) fail(ip string, now time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.fails == nil {
+		g.fails = map[string]pinFails{}
+	}
+	for k, f := range g.fails { // forget old entries so the map stays small
+		if now.Sub(f.last) >= pinLockout {
+			delete(g.fails, k)
+		}
+	}
+	f := g.fails[ip]
+	g.fails[ip] = pinFails{n: f.n + 1, last: now}
+}
+
+func (g *pinGuard) succeed(ip string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.fails, ip)
 }
 
 type updateAdminPINRequest struct {

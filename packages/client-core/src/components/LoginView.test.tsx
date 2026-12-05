@@ -134,6 +134,9 @@ describe("LoginView", () => {
     expect(onAdminPinChange).toHaveBeenCalled();
     expect(onAdminLogin).toHaveBeenCalledTimes(1);
 
+    await user.type(screen.getByLabelText("Admin PIN"), "{Enter}");
+    expect(onAdminLogin).toHaveBeenCalledTimes(2);
+
     await user.click(screen.getByRole("button", { name: "Hide" }));
     expect(
       screen.queryByRole("heading", { name: "Admin console" }),

@@ -70,8 +70,6 @@ are for logs and debugging.
 
 ## Debugging
 
-- `/api/debug/button-image?state=CALL&label=Reply` renders one key as PNG,
-  `/api/debug/button-image-preview` shows a few states side by side.
 - Module variables `image_connected`, `image_ws_state`,
   `image_reconnect_attempts`, `image_last_message_at`, `image_last_error`
   and `image_stored_images` show the image stream from Companion's side.

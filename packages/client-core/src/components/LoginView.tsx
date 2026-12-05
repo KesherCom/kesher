@@ -135,6 +135,9 @@ export function LoginView({
                   type="password"
                   value={adminPin}
                   onChange={(e) => onAdminPinChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && adminPin.trim()) onAdminLogin();
+                  }}
                   placeholder="PIN"
                   autoComplete="off"
                 />
