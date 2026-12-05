@@ -309,6 +309,8 @@ struct Stats {
     /// mixed samples (several loud talkers at once).
     clipped_samples: AtomicU64,
     mixed_samples: AtomicU64,
+    /// Input callbacks so far: the node restarts audio when this stops.
+    capture_calls: AtomicU64,
     /// Time spent in the output callback (decode + jitter buffers + mix).
     render_calls: AtomicU64,
     render_total_us: AtomicU64,
@@ -743,6 +745,7 @@ fn smoothing_coefficient(ms: f32) -> f32 {
 impl Capture {
     fn on_input(&mut self, data: &[f32]) {
         let frames = data.len() / self.channels;
+        self.shared.stats.capture_calls.fetch_add(1, Ordering::Relaxed);
         self.shared
             .stats
             .capture_callback_frames
@@ -1046,12 +1049,24 @@ where
                 crate::realtime_linux::promote_audio_thread_once();
                 capture.on_input(data)
             },
-            |err| log::warn!("[native][capture] stream error: {err}"),
+            stream_error_logger("capture"),
             None,
         )
     })
     .map_err(|e| init_error.take().unwrap_or(e))?;
     Ok((stream, cpal_report(name, &config)))
+}
+
+/// A failing ALSA stream reports the same error thousands of times a
+/// second until the node restarts it: log the 1st, 2nd, 4th, 8th ... only.
+fn stream_error_logger(side: &'static str) -> impl FnMut(cpal::StreamError) + Send + 'static {
+    let mut count = 0u64;
+    move |err| {
+        count += 1;
+        if count.is_power_of_two() {
+            log::warn!("[native][{side}] stream error (x{count}): {err}");
+        }
+    }
 }
 
 fn cpal_report(device: String, config: &cpal::StreamConfig) -> StreamReport {
@@ -1626,7 +1641,7 @@ fn open_playback_cpal(device_name: Option<String>, shared: Arc<Shared>, slot: Qu
                 crate::realtime_linux::promote_audio_thread_once();
                 playback.on_output(out)
             },
-            |err| log::warn!("[native][playback] stream error: {err}"),
+            stream_error_logger("playback"),
             None,
         )
     })
@@ -2077,6 +2092,7 @@ pub struct NativeStatsSnapshot {
     pub vad_suppressed: u64,
     pub clipped_samples: u64,
     pub mixed_samples: u64,
+    pub capture_calls: u64,
     pub render_calls: u64,
     pub render_total_us: u64,
     pub render_max_ms: f32,
@@ -2109,6 +2125,7 @@ impl Stats {
             vad_suppressed: self.vad_suppressed.load(Ordering::Relaxed),
             clipped_samples: self.clipped_samples.load(Ordering::Relaxed),
             mixed_samples: self.mixed_samples.load(Ordering::Relaxed),
+            capture_calls: self.capture_calls.load(Ordering::Relaxed),
             render_calls: self.render_calls.load(Ordering::Relaxed),
             render_total_us: self.render_total_us.load(Ordering::Relaxed),
             render_max_ms: self.render_max_us.load(Ordering::Relaxed) as f32 / 1000.0,

@@ -168,7 +168,9 @@ suppression, as in the desktop app).
 - **Finds the server** on the network, and looks again if the server's
   address changes.
 - **Reconnects** after network loss, server restarts or a missing USB
-  headset (it restarts the audio when the device comes back).
+  headset (it restarts the audio when the device comes back). If the mic
+  input or the output stops for 3 s (e.g. after an overrun the driver does
+  not recover from), it restarts the audio by itself.
 - **Keeps its identity and session** across restarts
   (`/var/lib/kesher-node`), and logs out on a clean shutdown, so a reboot
   does not leave the role "in use".

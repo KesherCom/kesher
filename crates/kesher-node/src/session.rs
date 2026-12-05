@@ -154,6 +154,7 @@ struct Conn {
     endpoint: Option<Endpoint>,
     engine_retry_at: Option<Instant>,
     last_render: (u64, Instant),
+    last_capture: (u64, Instant),
     last_rx: Instant,
     next_ping: Instant,
     next_stats: Instant,
@@ -285,6 +286,7 @@ impl Node {
             endpoint: None,
             engine_retry_at: None,
             last_render: (0, now),
+            last_capture: (0, now),
             last_rx: now,
             next_ping: now + PING_EVERY,
             next_stats: now + STATS_EVERY,
@@ -399,12 +401,14 @@ impl Node {
         }
         match engine::stats_snapshot(&self.audio) {
             Some(stats) => {
-                // Device watchdog: a vanished USB headset stops the output
-                // callbacks without an error the engine could act on.
-                if stats.render_calls != conn.last_render.0 {
-                    conn.last_render = (stats.render_calls, now);
-                } else if now.duration_since(conn.last_render.1) > DEVICE_STALL_LIMIT {
-                    log::warn!("sound card stopped delivering audio (unplugged?); restarting audio");
+                // Device watchdog: a vanished USB headset or an input overrun
+                // the driver does not recover from stops the callbacks
+                // without an error the engine could act on.
+                let output_stalled = stalled(&mut conn.last_render, stats.render_calls, now);
+                let input_stalled = stalled(&mut conn.last_capture, stats.capture_calls, now);
+                if output_stalled || input_stalled {
+                    let side = if output_stalled { "output" } else { "microphone input" };
+                    log::warn!("sound card {side} stopped delivering audio (unplugged?); restarting audio");
                     engine::stop_engine(&self.audio).await;
                     conn.engine_retry_at = Some(now + Duration::from_secs(1));
                 }
@@ -431,6 +435,7 @@ impl Node {
                 let now = Instant::now();
                 conn.engine_retry_at = None;
                 conn.last_render = (0, now);
+                conn.last_capture = (0, now);
                 conn.next_stats = now + STATS_EVERY;
                 conn.stats_base = NativeStatsSnapshot::default();
                 self.apply_mic();
@@ -771,6 +776,15 @@ async fn send(sink: &mut Sink, kind: &str, data: serde_json::Value) -> Result<()
     sink.send(Message::Text(text.into())).await.map_err(|e| format!("connection lost: {e}"))
 }
 
+/// True once `count` has not moved for `DEVICE_STALL_LIMIT`.
+fn stalled(last: &mut (u64, Instant), count: u64, now: Instant) -> bool {
+    if count != last.0 {
+        *last = (count, now);
+        return false;
+    }
+    now.duration_since(last.1) > DEVICE_STALL_LIMIT
+}
+
 fn log_stats(a: &NativeStatsSnapshot, b: &NativeStatsSnapshot) {
     log::info!(
         "audio last minute: sent {} rx {} lost/concealed {} fec {} late {} underruns {} | jitter buffer {:.1} ms, sources {}",
@@ -823,4 +837,19 @@ fn device_model() -> String {
         .ok()
         .filter(|m| !m.is_empty())
         .unwrap_or_else(|| format!("{} {}", std::env::consts::OS, std::env::consts::ARCH))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stalled_only_after_the_count_stops_for_the_limit() {
+        let t0 = Instant::now();
+        let mut last = (0, t0);
+        assert!(!stalled(&mut last, 5, t0 + Duration::from_secs(1)));
+        assert!(!stalled(&mut last, 5, t0 + Duration::from_secs(3)));
+        assert!(stalled(&mut last, 5, t0 + Duration::from_secs(5)));
+        assert!(!stalled(&mut last, 6, t0 + Duration::from_secs(6)), "moving again");
+    }
 }
