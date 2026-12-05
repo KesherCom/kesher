@@ -24,6 +24,9 @@ IP address to configure.
 
 ### Install with one command
 
+A fresh Debian has no `curl` (and no `sudo` if you set a root password
+during installation): first, as root, `apt install -y curl sudo`.
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/KesherCom/kesher/main/deploy/server/install.sh | sudo bash
 ```

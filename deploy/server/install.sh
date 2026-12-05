@@ -89,6 +89,8 @@ cd "$DIR"
 fetch docker-compose.yml docker-compose.yml.new || die "cannot download $RAW/docker-compose.yml (wrong --ref?)"
 mv docker-compose.yml.new docker-compose.yml
 fetch kesher /usr/local/bin/kesher.new || die "cannot download the kesher command"
+# The kesher command defaults to the directory chosen here (--dir).
+sed -i "s|^DIR=.*|DIR=\"\${KESHER_DIR:-$DIR}\"|" /usr/local/bin/kesher.new
 chmod 755 /usr/local/bin/kesher.new && mv /usr/local/bin/kesher.new /usr/local/bin/kesher
 
 set_env() { # set_env KEY VALUE: replace or append in .env

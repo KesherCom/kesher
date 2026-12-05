@@ -404,6 +404,11 @@ jobs:
       ]
     runs-on: ubuntu-latest
     steps:
+      # Release notes below read docs/releases/.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: docs/releases
+
       - name: Download All
         uses: actions/download-artifact@v8
         with:
