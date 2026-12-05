@@ -38,12 +38,17 @@ pub enum WsError {
 }
 
 /// How the node trusts HTTPS servers:
-/// - a certificate from a public CA is verified normally;
+/// - a certificate from a public CA is verified normally, and the server is
+///   remembered as a CA server: a self-signed certificate is then refused
+///   for it (otherwise anyone in the network could pose as that server);
 /// - otherwise (the usual self-signed LAN server) the certificate is
 ///   trusted on first use and remembered per server, like SSH host keys;
 ///   a later different certificate is refused (`server-certs.json` in the
 ///   state dir; delete the entry after `kesher new-certificate`);
 /// - `tls_insecure = true` accepts any certificate.
+/// Entry in `server-certs.json` for a server with a public-CA certificate.
+const CA_VERIFIED: &str = "ca";
+
 #[derive(Clone)]
 pub struct Trust {
     inner: Arc<TrustInner>,
@@ -74,19 +79,32 @@ impl Trust {
         let mut pins = self.inner.pins.lock().unwrap();
         match pins.get(server) {
             Some(known) if *known == fingerprint => Ok(()),
-            Some(_) => Err(rustls::Error::General(format!(
-                "the certificate of {server} changed. If the server got a new certificate, remove its entry from {}",
+            Some(known) => Err(rustls::Error::General(format!(
+                "the certificate of {server} {}. If the server got a new certificate, remove its entry from {}",
+                if known == CA_VERIFIED { "is no longer from a public CA" } else { "changed" },
                 self.inner.pin_file.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "server-certs.json".into())
             ))),
             None => {
                 log::info!("trusting the certificate of {server} from now on (SHA-256 {fingerprint})");
-                pins.insert(server.to_string(), fingerprint);
-                if let Some(path) = &self.inner.pin_file {
-                    if let Ok(text) = serde_json::to_string_pretty(&*pins) {
-                        let _ = std::fs::write(path, text);
-                    }
-                }
+                self.remember(&mut pins, server, fingerprint);
                 Ok(())
+            }
+        }
+    }
+
+    /// Notes that `server` showed a CA-verified certificate.
+    fn ca_verified(&self, server: &str) {
+        let mut pins = self.inner.pins.lock().unwrap();
+        if pins.get(server).map(String::as_str) != Some(CA_VERIFIED) {
+            self.remember(&mut pins, server, CA_VERIFIED.to_string());
+        }
+    }
+
+    fn remember(&self, pins: &mut BTreeMap<String, String>, server: &str, value: String) {
+        pins.insert(server.to_string(), value);
+        if let Some(path) = &self.inner.pin_file {
+            if let Ok(text) = serde_json::to_string_pretty(&*pins) {
+                let _ = std::fs::write(path, text);
             }
         }
     }
@@ -118,7 +136,10 @@ impl ServerCertVerifier for NodeVerifier {
         now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
         match self.webpki.verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now) {
-            Ok(ok) => Ok(ok),
+            Ok(ok) => {
+                self.trust.0.ca_verified(&self.server);
+                Ok(ok)
+            }
             Err(_) => self.trust.0.check_unverified(&self.server, end_entity).map(|_| ServerCertVerified::assertion()),
         }
     }
@@ -316,6 +337,10 @@ mod tests {
         // Remembered across restarts.
         let reloaded = Trust::new(false, Some(file.clone()));
         assert!(reloaded.check_unverified("10.0.0.1:8443", &other).is_err());
+        // A server once seen with a CA certificate refuses a self-signed one.
+        trust.ca_verified("intercom.example.org:443");
+        assert!(trust.check_unverified("intercom.example.org:443", &first).is_err());
+        assert!(Trust::new(false, Some(file.clone())).check_unverified("intercom.example.org:443", &first).is_err());
         // tls_insecure accepts anything.
         assert!(Trust::new(true, None).check_unverified("10.0.0.1:8443", &other).is_ok());
         let _ = std::fs::remove_dir_all(&dir);

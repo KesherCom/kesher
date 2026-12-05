@@ -197,7 +197,7 @@ sudo apt purge kesher-node                               # removes everything (n
 | `no Kesher server found on the network` | Server and Pi are in different networks, or the server's firewall blocks UDP 5353: set `server = "https://<ip>:8443"` in the config. |
 | `waiting for approval` | Approve the station in the admin area -> Stations. |
 | `this station was rejected` | Approve it in the admin area (Stations -> Approve…). |
-| `the certificate of ... changed` | The server got a new certificate (e.g. `kesher new-certificate`): remove its line from `/var/lib/kesher-node/server-certs.json` and restart. |
+| `the certificate of ... changed` / `is no longer from a public CA` | The server got a new certificate (or something else in the network answers in its place) (e.g. `kesher new-certificate`): remove its line from `/var/lib/kesher-node/server-certs.json` and restart. |
 | `the role assigned to this station is in use` | Someone else is logged in with that role: give the station its own role in the admin area. |
 | `no input device matches "USB"` | The headset is not plugged in or has another name: run `kesher-node devices` and set part of the name in the config. |
 | `config error: ...` | Fix the named line in `/etc/kesher/node.toml`; the service waits until then. |
