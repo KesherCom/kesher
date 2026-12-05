@@ -10,7 +10,7 @@ const baseProps: ComponentProps<typeof StationIntercomView> = {
   appData: {
     self: { id: "u1", username: "tim", roleId: "op" },
     users: [{ id: "u1", username: "tim", roleId: "op" }],
-    roles: [{ id: "op", name: "Operator" }],
+    roles: [{ id: "op", name: "Operator", alwaysOnAllowed: true }],
     rooms: [
       {
         id: "room-1",
@@ -39,7 +39,6 @@ const baseProps: ComponentProps<typeof StationIntercomView> = {
   stopBroadcastPtt: vi.fn(),
   broadcastGroups: [],
   presence: [],
-  roomListenerCounts: {},
   roleNameById: new Map([["op", "Operator"]]),
   lastDirectCallerUserId: null,
   directPttPressedUserId: null,
@@ -160,15 +159,42 @@ function EditableDeck({
   );
 }
 
+const listener = (userId: string, room: string) => ({
+  userId,
+  username: userId,
+  roleId: "op",
+  listenRooms: [room],
+  talkRooms: [],
+  voiceMode: "ptt" as const,
+  micEnabled: false,
+  broadcastActive: false,
+});
+
 describe("StationIntercomView", () => {
   it("lights hold to talk only when a channel is selected for talk", () => {
+    const mic = [
+      { deviceId: "m", label: "Mic", kind: "audioinput" },
+    ] as MediaDeviceInfo[];
     const { rerender } = render(
-      <StationIntercomView {...baseProps} pttPressed talkRoomIds={[]} />,
+      <StationIntercomView
+        {...baseProps}
+        inputDevices={mic}
+        pttPressed
+        talkRoomIds={[]}
+      />,
     );
     const hold = screen.getByRole("button", { name: "Hold to talk" });
     expect(hold).not.toHaveClass("active");
-    rerender(<StationIntercomView {...baseProps} pttPressed />);
+    expect(document.querySelector(".station-mic-state")).toHaveTextContent(
+      "Mic off",
+    );
+    rerender(
+      <StationIntercomView {...baseProps} inputDevices={mic} pttPressed />,
+    );
     expect(hold).toHaveClass("active");
+    expect(document.querySelector(".station-mic-state")).toHaveTextContent(
+      "On air",
+    );
   });
 
   it("shows how many others listen instead of 'selected for talk'", () => {
@@ -176,10 +202,31 @@ describe("StationIntercomView", () => {
       <StationIntercomView
         {...baseProps}
         listenRoomIds={[]}
-        roomListenerCounts={{ "room-1": 2 }}
+        presence={[
+          listener("u1", "room-1"), // me: not counted
+          listener("u2", "room-1"),
+          listener("u2", "room-1"), // same person on a second device
+          listener("u3", "room-1"),
+          listener("u4", "room-2"),
+        ]}
       />,
     );
     expect(screen.getByText("2 others listening")).toBeInTheDocument();
+  });
+
+  it("hides the always-on switch unless the role may use it", () => {
+    render(
+      <StationIntercomView
+        {...baseProps}
+        appData={{
+          ...baseProps.appData,
+          roles: [{ id: "op", name: "Operator" }],
+        }}
+      />,
+    );
+    expect(
+      screen.queryByRole("switch", { name: "Always on" }),
+    ).not.toBeInTheDocument();
   });
 
   it("toggles always-on from the switch control", async () => {

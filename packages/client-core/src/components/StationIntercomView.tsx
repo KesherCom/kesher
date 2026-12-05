@@ -48,7 +48,6 @@ type StationIntercomViewProps = {
   stopBroadcastPtt: (groupId: string) => void;
   broadcastGroups: BroadcastGroup[];
   presence: Presence[];
-  roomListenerCounts: Record<string, number>;
   roleNameById: Map<string, string>;
   lastDirectCallerUserId: string | null;
   directPttPressedUserId: string | null;
@@ -177,7 +176,6 @@ export function StationIntercomView(props: StationIntercomViewProps) {
     stopBroadcastPtt,
     broadcastGroups,
     presence,
-    roomListenerCounts,
     roleNameById,
     lastDirectCallerUserId,
     directPttPressedUserId,
@@ -573,8 +571,7 @@ export function StationIntercomView(props: StationIntercomViewProps) {
             // Microphone at a glance: level, device, whether we are sending,
             // and problems that used to stay invisible. Opens sound settings.
             const micOpen =
-              pttPressed ||
-              voiceMode === "always_on" ||
+              ((pttPressed || voiceMode === "always_on") && hasTalkTarget) ||
               !!directPttPressedUserId ||
               !!broadcastPttPressed;
             const inputLabel =
@@ -637,16 +634,24 @@ export function StationIntercomView(props: StationIntercomViewProps) {
           }`}
         >
           {footerButtons}
-          <button
-            type="button"
-            role="switch"
-            aria-checked={voiceMode === "always_on"}
-            className={`station-always-on ${voiceMode === "always_on" ? "active" : ""}`}
-            onClick={() => setAlwaysOn(voiceMode !== "always_on")}
-          >
-            <span className="station-always-on-indicator" aria-hidden="true" />
-            <span className="station-always-on-text">Always on</span>
-          </button>
+          {/* Only roles the admin cleared for always on get the switch. */}
+          {voiceMode === "always_on" ||
+          appData.roles.find((r) => r.id === appData.self.roleId)
+            ?.alwaysOnAllowed ? (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={voiceMode === "always_on"}
+              className={`station-always-on ${voiceMode === "always_on" ? "active" : ""}`}
+              onClick={() => setAlwaysOn(voiceMode !== "always_on")}
+            >
+              <span
+                className="station-always-on-indicator"
+                aria-hidden="true"
+              />
+              <span className="station-always-on-text">Always on</span>
+            </button>
+          ) : null}
         </section>
       </div>
 
@@ -696,12 +701,16 @@ export function StationIntercomView(props: StationIntercomViewProps) {
                       })
                     : {};
 
-                // The server counts everyone listening, you included.
-                const others = Math.max(
-                  0,
-                  (roomListenerCounts[room.id] ?? 0) -
-                    (listening && canListen ? 1 : 0),
-                );
+                // Live from presence; a person on two devices counts once.
+                const others = new Set(
+                  presence
+                    .filter(
+                      (p) =>
+                        p.userId !== appData.self.id &&
+                        p.listenRooms.includes(room.id),
+                    )
+                    .map((p) => p.userId),
+                ).size;
                 const othersText =
                   others === 0
                     ? "nobody else"

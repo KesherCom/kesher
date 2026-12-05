@@ -105,3 +105,34 @@ func TestAdminPINLockoutAfterWrongGuesses(t *testing.T) {
 		t.Fatal("a correct PIN clears the failures")
 	}
 }
+
+func TestAlwaysOnNeedsRolePermission(t *testing.T) {
+	s := newDeviceTestServer(t)
+	ctx := context.Background()
+	user := Session{RoleID: "audio", PlaceID: "browser-1"}
+	if s.alwaysOnAllowed(ctx, user) {
+		t.Fatal("a push-to-talk role may not use always on until allowed")
+	}
+	if err := s.store.SetRoleAlwaysOnAllowed(ctx, "audio", true); err != nil {
+		t.Fatal(err)
+	}
+	if !s.alwaysOnAllowed(ctx, user) {
+		t.Fatal("allowed role may use always on")
+	}
+	roles, _ := s.store.ListRoles(ctx)
+	for _, r := range roles {
+		if r.ID == "audio" && !r.AlwaysOnAllowed {
+			t.Fatal("ListRoles reports the permission")
+		}
+	}
+	// Stations are set by the admin; user logins cannot claim a station place.
+	if !s.alwaysOnAllowed(ctx, Session{RoleID: "video", PlaceID: "station-abc"}) {
+		t.Fatal("stations keep the mode the admin set")
+	}
+	if got := loginPlaceID("station-abc"); got != "" {
+		t.Fatalf("user login claimed a station place: %q", got)
+	}
+	if got := loginPlaceID("browser-1"); got != "browser-1" {
+		t.Fatalf("normal place lost: %q", got)
+	}
+}

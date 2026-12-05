@@ -605,6 +605,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.ensureColumn(ctx, "roles", "exclusive", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return err
 	}
+	if err := s.ensureColumn(ctx, "roles", "always_on_allowed", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
 	if err := s.ensureColumn(ctx, "rooms", "priority_level", "INTEGER NOT NULL DEFAULT 1"); err != nil {
 		return err
 	}
@@ -782,6 +785,27 @@ func (s *Store) RoleExclusive(ctx context.Context, roleID string) (bool, error) 
 		return false, nil
 	}
 	return exclusive != 0, err
+}
+
+// RoleAlwaysOnAllowed reports whether a role may use always on.
+func (s *Store) RoleAlwaysOnAllowed(ctx context.Context, roleID string) (bool, error) {
+	var allowed int
+	err := s.db.QueryRowContext(ctx, `SELECT always_on_allowed OR COALESCE(default_voice_mode, '') = 'always_on' FROM roles WHERE id = ?`, roleID).Scan(&allowed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return allowed != 0, err
+}
+
+func (s *Store) SetRoleAlwaysOnAllowed(ctx context.Context, roleID string, allowed bool) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE roles SET always_on_allowed = ? WHERE id = ?`, boolInt(allowed), strings.TrimSpace(roleID))
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) SetRoleExclusive(ctx context.Context, roleID string, exclusive bool) error {
@@ -1351,7 +1375,7 @@ func (s *Store) GetAllCompanionRolePages(ctx context.Context) (map[string]int, e
 }
 
 func (s *Store) ListRoles(ctx context.Context) ([]Role, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, default_room_id, default_voice_mode, default_simple_view, exclusive FROM roles ORDER BY name`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, default_room_id, default_voice_mode, default_simple_view, exclusive, always_on_allowed FROM roles ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -1361,8 +1385,8 @@ func (s *Store) ListRoles(ctx context.Context) ([]Role, error) {
 		var r Role
 		var defaultRoomID sql.NullString
 		var defaultVoiceMode sql.NullString
-		var defaultSimpleView, exclusive int
-		if err := rows.Scan(&r.ID, &r.Name, &defaultRoomID, &defaultVoiceMode, &defaultSimpleView, &exclusive); err != nil {
+		var defaultSimpleView, exclusive, alwaysOnAllowed int
+		if err := rows.Scan(&r.ID, &r.Name, &defaultRoomID, &defaultVoiceMode, &defaultSimpleView, &exclusive, &alwaysOnAllowed); err != nil {
 			return nil, err
 		}
 		if defaultRoomID.Valid {
@@ -1373,6 +1397,7 @@ func (s *Store) ListRoles(ctx context.Context) ([]Role, error) {
 		}
 		r.DefaultSimpleView = defaultSimpleView != 0
 		r.Exclusive = exclusive != 0
+		r.AlwaysOnAllowed = alwaysOnAllowed != 0 || r.DefaultVoiceMode == "always_on"
 		roles = append(roles, r)
 	}
 	return roles, nil

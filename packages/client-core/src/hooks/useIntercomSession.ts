@@ -1658,16 +1658,18 @@ export function useIntercomSession({
     let incoming = false;
     let clipTimer: number | null = null;
     const unsubscribe = nativeAudio.subscribePerformanceLevels((event) => {
-      if (isUserSettingsOpenRef.current) {
-        setPerformanceInputLevelDbFs(peakAmplitudeToDbFs(event.inputPeak));
-        if (event.inputPeak >= 1) {
-          setPerformanceInputClipping(true);
-          if (clipTimer !== null) window.clearTimeout(clipTimer);
-          clipTimer = window.setTimeout(() => {
-            clipTimer = null;
-            setPerformanceInputClipping(false);
-          }, 2000);
-        }
+      // The header meter shows it all the time; whole dB, so silence does
+      // not re-render.
+      setPerformanceInputLevelDbFs(
+        Math.round(peakAmplitudeToDbFs(event.inputPeak)),
+      );
+      if (event.inputPeak >= 1) {
+        setPerformanceInputClipping(true);
+        if (clipTimer !== null) window.clearTimeout(clipTimer);
+        clipTimer = window.setTimeout(() => {
+          clipTimer = null;
+          setPerformanceInputClipping(false);
+        }, 2000);
       }
       if (event.outputPeak >= performanceIncomingPeakThreshold) {
         if (offTimer !== null) {
@@ -2102,11 +2104,7 @@ export function useIntercomSession({
               selectedInputGainFor(selectedInputDeviceIdRef.current),
             );
             mic.localStreamRef.current = stream;
-            if (isUserSettingsOpenRef.current) {
-              mic.startLevelMeter(captureStream);
-            } else {
-              mic.stopLevelMeter();
-            }
+            mic.startLevelMeter(captureStream);
             void onRefreshAudioDevices();
             const initialEnabled = voiceModeRef.current === "always_on";
             for (const track of stream.getAudioTracks()) {

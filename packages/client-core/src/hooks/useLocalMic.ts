@@ -34,8 +34,10 @@ function computeGateCoefficients(sampleRate: number): {
   const releaseTimeSeconds = gateReleaseTimeMs / 1000;
   // One-pole lowpass: coeff = 1.0 - exp(-2π * fc * dt)
   // where fc is cutoff in Hz, dt is time step
-  const attackCoeff = 1.0 - Math.exp(-2 * Math.PI * (1 / attackTimeSeconds) / sampleRate);
-  const releaseCoeff = 1.0 - Math.exp(-2 * Math.PI * (1 / releaseTimeSeconds) / sampleRate);
+  const attackCoeff =
+    1.0 - Math.exp((-2 * Math.PI * (1 / attackTimeSeconds)) / sampleRate);
+  const releaseCoeff =
+    1.0 - Math.exp((-2 * Math.PI * (1 / releaseTimeSeconds)) / sampleRate);
   return { attackCoeff, releaseCoeff };
 }
 
@@ -66,17 +68,8 @@ const lowLatencyAudioConstraintVariants: ReadonlyArray<
     "channelCount",
     "latency",
   ],
-  [
-    "echoCancellation",
-    "noiseSuppression",
-    "autoGainControl",
-    "channelCount",
-  ],
-  [
-    "echoCancellation",
-    "noiseSuppression",
-    "autoGainControl",
-  ],
+  ["echoCancellation", "noiseSuppression", "autoGainControl", "channelCount"],
+  ["echoCancellation", "noiseSuppression", "autoGainControl"],
   ["channelCount", "latency"],
   ["channelCount"],
 ];
@@ -293,13 +286,13 @@ export function useLocalMic({
       const sampleRate = ctx.sampleRate;
       gateCoefficientsRef.current = computeGateCoefficients(sampleRate);
       gateEnvelopeRef.current = 0.0;
-      
+
       const src = ctx.createMediaStreamSource(sourceStream);
       const gate = ctx.createScriptProcessor(webAudioGateBufferSize, 1, 1);
       const gain = ctx.createGain();
       gain.gain.value = effectiveInputGain(gainValue);
       const dest = ctx.createMediaStreamDestination();
-      
+
       gate.onaudioprocess = (event) => {
         const input = event.inputBuffer.getChannelData(0);
         const output = event.outputBuffer.getChannelData(0);
@@ -307,27 +300,27 @@ export function useLocalMic({
           output.set(input);
           return;
         }
-        
+
         const threshold = dbFsToAmplitude(audioGateThresholdDbRef.current);
         const { attackCoeff, releaseCoeff } = gateCoefficientsRef.current;
         let gateEnvelope = gateEnvelopeRef.current;
-        
+
         for (let index = 0; index < input.length; index += 1) {
           const sample = input[index] ?? 0;
           const isAboveThreshold = Math.abs(sample) >= threshold;
-          
+
           // Smooth envelope: attack on signal, release when no signal
           const targetEnvelope = isAboveThreshold ? 1.0 : 0.0;
           const coeff = isAboveThreshold ? attackCoeff : releaseCoeff;
           gateEnvelope = targetEnvelope * coeff + gateEnvelope * (1.0 - coeff);
-          
+
           // Apply soft gate (multiply by envelope instead of hard mute)
           output[index] = sample * gateEnvelope;
         }
-        
+
         gateEnvelopeRef.current = gateEnvelope;
       };
-      
+
       src.connect(gate);
       gate.connect(gain);
       gain.connect(dest);
@@ -398,17 +391,24 @@ export function useLocalMic({
     meterGain.connect(analyser);
     analyserRef.current = analyser;
     const buf = new Float32Array(analyser.fftSize);
-    const tick = () => {
-      meterGain.gain.value = clampInputGainValue(inputGainNodeRef.current?.gain.value ?? 1);
+    let lastEmit = 0;
+    const tick = (now: number) => {
+      meterRafRef.current = requestAnimationFrame(tick);
+      // The header shows the meter all the time: 20 updates a second in
+      // whole dB are enough and keep the app from re-rendering 60 times.
+      if (now - lastEmit < 50) return;
+      lastEmit = now;
+      meterGain.gain.value = clampInputGainValue(
+        inputGainNodeRef.current?.gain.value ?? 1,
+      );
       analyser.getFloatTimeDomainData(buf);
       let peak = 0;
       for (const v of buf) {
         const abs = Math.abs(v);
         if (abs > peak) peak = abs;
       }
-      setInputLevelDbFs(peakAmplitudeToDbFs(peak));
+      setInputLevelDbFs(Math.round(peakAmplitudeToDbFs(peak)));
       setInputSamplePeakClipping(peak >= 1);
-      meterRafRef.current = requestAnimationFrame(tick);
     };
     meterRafRef.current = requestAnimationFrame(tick);
   }
@@ -511,11 +511,7 @@ export function useLocalMic({
           for (const t of localStreamRef.current.getTracks()) t.stop();
         }
         localStreamRef.current = newStream;
-        if (isUserSettingsOpenRef.current) {
-          startLevelMeter(newCaptureStream);
-        } else {
-          stopLevelMeter();
-        }
+        startLevelMeter(newCaptureStream);
         applyVoiceModeToLocalTracks(voiceModeRef.current);
         void onRefreshAudioDevices();
         onAudioError("");
@@ -542,15 +538,9 @@ export function useLocalMic({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedInputDeviceId, inputGainByDeviceId]);
 
-  // ── Level meter toggle + local monitor auto-stop (settings panel open/close) ──
+  // ── Local monitor auto-stop when the settings panel closes ──
   useEffect(() => {
-    if (!isUserSettingsOpen) {
-      stopLevelMeter();
-      stopLocalMonitor();
-      return;
-    }
-    const captureStream = inputCaptureStreamRef.current;
-    if (captureStream) startLevelMeter(captureStream);
+    if (!isUserSettingsOpen) stopLocalMonitor();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isUserSettingsOpen]);
 

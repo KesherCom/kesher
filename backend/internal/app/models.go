@@ -19,6 +19,9 @@ type Role struct {
 	// Exclusive roles allow one login at a time (a second login asks to take
 	// over). Roles are shared by default: several people log in with them.
 	Exclusive bool `json:"exclusive,omitempty"`
+	// AlwaysOnAllowed: logins of this role may switch the mic to always on
+	// (otherwise push to talk only). A role that starts always on may.
+	AlwaysOnAllowed bool `json:"alwaysOnAllowed,omitempty"`
 }
 
 type CompanionRoomDiscovery struct {

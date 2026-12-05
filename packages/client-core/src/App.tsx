@@ -9,7 +9,6 @@ import {
   bootstrap,
   getStreamDeckSettings,
   getPublicBootstrap,
-  getStatus,
   login,
   loginTakeover,
   publishUserCompanionProfile,
@@ -74,7 +73,6 @@ import { useAutosave } from "./hooks/useAutosave";
 
 const adminPathname = "/admin";
 const loginPathname = "/login";
-const statusPollIntervalMs = 3000;
 const streamDeckSelectListenHoldMs = 2000;
 
 function isAdminPathname(pathname: string): boolean {
@@ -239,9 +237,6 @@ export function App({ onRequestNetworkSettings }: AppProps = {}) {
   const [showBirthdayGreeting, setShowBirthdayGreeting] = useState(false);
   const [birthdayGreetingUsername, setBirthdayGreetingUsername] = useState("");
   const [pathname, setPathname] = useState(() => window.location.pathname);
-  const [roomListenerCounts, setRoomListenerCounts] = useState<
-    Record<string, number>
-  >({});
   const [pendingTakeover, setPendingTakeover] = useState<{
     username: string;
     roleId: string;
@@ -932,38 +927,6 @@ export function App({ onRequestNetworkSettings }: AppProps = {}) {
       cancelled = true;
     };
   }, [authMode, token, streamDeckReloadKey]);
-
-  // ── Status polling ──
-  useEffect(() => {
-    if (!token || authMode !== "operator") {
-      setRoomListenerCounts({});
-      return;
-    }
-    let cancelled = false;
-    let inFlight = false;
-    const pollStatus = async () => {
-      if (inFlight) return;
-      inFlight = true;
-      try {
-        const status = await getStatus(token);
-        if (cancelled) return;
-        setRoomListenerCounts(status.roomListenerCounts ?? {});
-      } catch {
-        if (cancelled) return;
-      } finally {
-        inFlight = false;
-      }
-    };
-    void pollStatus();
-    const intervalId = window.setInterval(
-      () => void pollStatus(),
-      statusPollIntervalMs,
-    );
-    return () => {
-      cancelled = true;
-      window.clearInterval(intervalId);
-    };
-  }, [token, authMode]);
 
   // ── Session persistence (all four fields together) ──
   useEffect(() => {
@@ -1811,7 +1774,10 @@ export function App({ onRequestNetworkSettings }: AppProps = {}) {
         }}
         onLogin={() => void handleOperatorLogin()}
         adminPin={adminPinInput}
-        onAdminPinChange={setAdminPinInput}
+        onAdminPinChange={(pin) => {
+          setAdminPinInput(pin);
+          setAdminLoginError("");
+        }}
         onAdminLogin={() => void handleAdminLogin()}
         loginError={operatorLoginError}
         adminError={adminLoginError}
@@ -2113,7 +2079,6 @@ export function App({ onRequestNetworkSettings }: AppProps = {}) {
         stopBroadcastPtt={session.stopBroadcastPtt}
         broadcastGroups={appData.broadcastGroups}
         presence={session.presence}
-        roomListenerCounts={roomListenerCounts}
         roleNameById={roleNameById}
         lastDirectCallerUserId={session.lastDirectCallerUserId}
         directPttPressedUserId={session.directPttPressedUserId}

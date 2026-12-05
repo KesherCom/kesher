@@ -10,8 +10,6 @@ import { AdminLiveOverview } from "./AdminLiveOverview";
 import { AdminLogsCard } from "./AdminLogsCard";
 import { AdminMonitoringCard } from "./AdminMonitoringCard";
 import { AdminPinCard } from "./AdminPinCard";
-import { AdminRolesCard } from "./AdminRolesCard";
-import { AdminRoomsCard } from "./AdminRoomsCard";
 import { AdminRoutingMatrixCard } from "./AdminRoutingMatrixCard";
 import { AdminShowfileCard } from "./AdminShowfileCard";
 import { AdminStreamDeckCard } from "./AdminStreamDeckCard";
@@ -41,8 +39,16 @@ export type AdminSection = "live" | "setup" | "devices" | "system";
 
 const sections: { id: AdminSection; label: string; hint: string }[] = [
   { id: "live", label: "Live", hint: "Who is online, what needs attention" },
-  { id: "setup", label: "Setup", hint: "Roles, party lines, who talks and hears where" },
-  { id: "devices", label: "Devices", hint: "Stations, Stream Decks, Companion" },
+  {
+    id: "setup",
+    label: "Setup",
+    hint: "Roles, party lines, who talks and hears where",
+  },
+  {
+    id: "devices",
+    label: "Devices",
+    hint: "Stations, Stream Decks, Companion",
+  },
   { id: "system", label: "System", hint: "Backup, admin PIN, Telegram, logs" },
 ];
 
@@ -123,8 +129,6 @@ function AdminConsole({
       content = (
         <>
           <AdminRoutingMatrixCard {...common} />
-          <AdminRoomsCard {...common} />
-          <AdminRolesCard {...common} />
           <AdminChannelsCard {...common} />
           <AdminUsersCard {...common} />
         </>
@@ -133,19 +137,39 @@ function AdminConsole({
     case "devices":
       content = (
         <>
-          <AdminDevicesCard token={token} adminPin={adminPin} appData={appData} />
-          <AdminStreamDecksCard token={token} adminPin={adminPin} appData={appData} />
+          <AdminDevicesCard
+            token={token}
+            adminPin={adminPin}
+            appData={appData}
+          />
+          <AdminStreamDecksCard
+            token={token}
+            adminPin={adminPin}
+            appData={appData}
+          />
           <div className="admin-subsection">
             <h3>Older Companion setup</h3>
             <p>
-              Companion connections with a role ID instead of a Stream Deck name. New setups use one connection per
-              Stream Deck (above).
+              Companion connections with a role ID instead of a Stream Deck
+              name. New setups use one connection per Stream Deck (above).
             </p>
           </div>
           <AdminCardDefaultOpenContext.Provider value={false}>
-            <AdminCompanionCard token={token} adminPin={adminPin} appData={appData} />
-            <AdminStreamDeckCard token={token} adminPin={adminPin} appData={appData} />
-            <AdminCompanionPageConfigCard token={token} adminPin={adminPin} appData={appData} />
+            <AdminCompanionCard
+              token={token}
+              adminPin={adminPin}
+              appData={appData}
+            />
+            <AdminStreamDeckCard
+              token={token}
+              adminPin={adminPin}
+              appData={appData}
+            />
+            <AdminCompanionPageConfigCard
+              token={token}
+              adminPin={adminPin}
+              appData={appData}
+            />
           </AdminCardDefaultOpenContext.Provider>
         </>
       );
@@ -153,10 +177,18 @@ function AdminConsole({
     case "system":
       content = (
         <>
-          <AdminShowfileCard token={token} adminPin={adminPin} refreshBootstrapData={refreshBootstrapData} />
+          <AdminShowfileCard
+            token={token}
+            adminPin={adminPin}
+            refreshBootstrapData={refreshBootstrapData}
+          />
           <AdminPinCard onUpdateAdminPin={onUpdateAdminPin} />
           <AdminCardDefaultOpenContext.Provider value={false}>
-            <AdminTelegramCard token={token} adminPin={adminPin} appData={appData} />
+            <AdminTelegramCard
+              token={token}
+              adminPin={adminPin}
+              appData={appData}
+            />
             <AdminTelegramUsersCard token={token} adminPin={adminPin} />
             <AdminLogsCard token={token} adminPin={adminPin} />
             <AdminChatHistoryCard {...common} />
@@ -181,7 +213,9 @@ function AdminConsole({
           >
             <span className="admin-nav-label">
               {s.label}
-              {badges[s.id] ? <span className="admin-device-badge">{badges[s.id]}</span> : null}
+              {badges[s.id] ? (
+                <span className="admin-device-badge">{badges[s.id]}</span>
+              ) : null}
             </span>
             <span className="admin-nav-hint">{s.hint}</span>
           </button>

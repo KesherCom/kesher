@@ -135,6 +135,7 @@ export function LoginView({
                   type="password"
                   value={adminPin}
                   onChange={(e) => onAdminPinChange(e.target.value)}
+                  aria-invalid={adminError ? true : undefined}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && adminPin.trim()) onAdminLogin();
                   }}
@@ -142,7 +143,11 @@ export function LoginView({
                   autoComplete="off"
                 />
               </label>
-              {adminError ? <p className="login-error">{adminError}</p> : null}
+              {adminError ? (
+                <p className="login-error" role="alert">
+                  {adminError}
+                </p>
+              ) : null}
               <div className="login-admin-actions">
                 <button
                   className="secondary"

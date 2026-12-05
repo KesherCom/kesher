@@ -133,6 +133,15 @@
   border: 1px solid rgba(255, 255, 255, 0.03);
   background: rgba(255, 255, 255, 0.02);
 }
+.login-admin-card input[aria-invalid="true"] {
+  border-color: var(--k-attention);
+  background: var(--k-attention-tint);
+}
+.login-error {
+  margin: 0;
+  color: var(--k-attention);
+  font-weight: 600;
+}
 .login-card .secondary {
   background: transparent;
   border: 1px solid rgba(255, 255, 255, 0.03);
@@ -217,7 +226,7 @@ input[type="range"] {
   padding: 0;
 }
 /* Compact controls inside tables and chat rows set their own height. */
-.routing-matrix-state,
+.routing-matrix-part,
 .station-card-icon {
   min-height: 0;
 }
@@ -742,6 +751,7 @@ button.delete {
   line-height: 1.45;
 }
 .routing-matrix-wrapper {
+  container-type: inline-size;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   margin-bottom: 0.5rem;
@@ -791,21 +801,6 @@ button.delete {
 .routing-matrix-cell {
   text-align: center;
   vertical-align: middle;
-}
-
-/* Legend */
-.routing-matrix-legend {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-  font-size: 0.78rem;
-  color: var(--k-text-muted);
-  margin-top: 0.15rem;
-}
-.routing-matrix-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
 }
 
 .admin-metric {
@@ -2997,7 +2992,9 @@ button.secondary {
   border-radius: 50%;
   border: 2px solid var(--k-border-strong);
   background: var(--k-ground);
-  box-shadow: inset 0 0 0 4px var(--k-ground), inset 0 0 0 18px var(--swatch);
+  box-shadow:
+    inset 0 0 0 4px var(--k-ground),
+    inset 0 0 0 18px var(--swatch);
 }
 .streamdeck-color.auto {
   width: auto;
@@ -3534,54 +3531,152 @@ button.secondary {
   font-size: 0.85rem;
 }
 
-/* Routing matrix: one button per cell. "Talk" is red text (no fill, it is
-   a permission, not on air); hearing is green: outlined when the station
-   switches it, filled when it is always on. */
-.routing-matrix-state {
+/* Routing matrix: two switches per cell. Talk is red text (a permission,
+   not on air); hearing is green: outlined when the station switches it,
+   filled when it is always on. Off = a faint icon only. */
+.routing-matrix-cell {
+  white-space: nowrap;
+}
+.routing-matrix-part {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--k-space-1);
-  min-width: 4.6rem;
+  gap: 3px;
   height: 2rem;
+  margin: 0 2px;
   padding: 0 var(--k-space-1);
   border-radius: 8px;
   border: 1px solid var(--k-border);
   background: transparent;
   color: var(--k-text-muted);
+  opacity: 0.55;
   font-size: var(--k-text-label);
   font-weight: 600;
-  white-space: nowrap;
   cursor: pointer;
 }
-.routing-matrix-state:hover:not(:disabled) {
+/* Fixed widths: a switch keeps its size when its label comes and goes, so
+   the columns never move. */
+.routing-matrix-part.talk {
+  width: 4.4rem;
+}
+.routing-matrix-part.hear {
+  width: 5.9rem;
+}
+.routing-matrix-part:hover:not(:disabled) {
+  opacity: 1;
   border-color: var(--k-border-strong);
 }
-.routing-matrix-state.changed {
-  outline: 2px dashed var(--k-selection);
-  outline-offset: 1px;
-}
-.routing-matrix-part {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  font-size: var(--k-text-label);
-  font-weight: 600;
-}
-.routing-matrix-part.talk {
+.routing-matrix-part.talk.on {
+  opacity: 1;
   color: var(--k-on-air-text);
 }
-.routing-matrix-part.hear.can {
+.routing-matrix-part.hear.can,
+.routing-matrix-part.hear.always {
+  opacity: 1;
   border-color: var(--k-hear);
   color: var(--k-hear-text);
 }
 .routing-matrix-part.hear.always {
-  border-color: var(--k-hear);
   background: var(--k-hear-tint);
-  color: var(--k-hear-text);
+}
+.routing-matrix-part.changed {
+  outline: 2px dashed var(--k-selection);
+  outline-offset: 1px;
+}
+.routing-matrix-role-mode {
+  display: block;
+  margin-top: 2px;
+  color: var(--k-text-muted);
+  font-size: 0.72rem;
+  font-weight: 400;
+}
+/* Role and party line names open their settings. */
+.routing-matrix-name {
+  min-height: 0;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--k-text);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline dotted var(--k-text-muted);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.routing-matrix-name:hover {
+  border-color: var(--k-border-strong);
+}
+.routing-matrix-name[aria-expanded="true"] {
+  border-color: var(--k-selection);
+}
+.routing-matrix-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--k-space-2) var(--k-space-3);
+  margin: var(--k-space-1) 0 var(--k-space-2);
+  padding: var(--k-space-2) var(--k-space-3);
+  border: 1px solid var(--k-selection);
+  border-radius: 10px;
+  white-space: normal;
+  text-align: left;
+  font-weight: 400;
+}
+.routing-matrix-panel > label:not(.admin-checkbox) {
+  display: grid;
+  gap: 4px;
+  font-size: var(--k-text-label);
+  color: var(--k-text-soft);
+}
+/* The role fold-out stays in view while the table scrolls sideways. */
+.routing-matrix-role-row .routing-matrix-panel {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  max-width: 100cqw;
+}
+/* Microphone choice of a role: three cards on their own line. */
+.routing-matrix-mic {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--k-space-2);
+}
+.routing-matrix-mic > span {
+  flex: 1 1 100%;
+  font-size: var(--k-text-label);
+  color: var(--k-text-soft);
+}
+.routing-matrix-mic button {
+  flex: 1 1 11rem;
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  padding: var(--k-space-2) var(--k-space-3);
+  text-align: left;
+  color: var(--k-text-soft);
+}
+.routing-matrix-mic button small {
+  font-weight: 400;
+  color: var(--k-text-muted);
+}
+.routing-matrix-mic button[aria-checked="true"] {
+  border-color: var(--k-selection);
+  color: var(--k-text);
+}
+.routing-matrix-panel-actions {
+  display: flex;
+  gap: var(--k-space-2);
+  margin-left: auto;
+}
+.routing-matrix-add {
+  display: flex;
+  gap: 4px;
+}
+.routing-matrix-add input {
+  width: 9rem;
+  min-height: 0;
 }
 
 @media (max-width: 900px) {

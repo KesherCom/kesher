@@ -41,8 +41,6 @@ vi.mock("./useAdminLiveData", () => ({
 // The cards have their own tests; here only which section shows which card.
 vi.mock("./AdminPinCard", () => ({ AdminPinCard: () => <div data-testid="admin-pin-card" /> }));
 vi.mock("./AdminMonitoringCard", () => ({ AdminMonitoringCard: () => <div data-testid="admin-monitoring-card" /> }));
-vi.mock("./AdminRolesCard", () => ({ AdminRolesCard: () => <div data-testid="admin-roles-card" /> }));
-vi.mock("./AdminRoomsCard", () => ({ AdminRoomsCard: () => <div data-testid="admin-rooms-card" /> }));
 vi.mock("./AdminChannelsCard", () => ({ AdminChannelsCard: () => <div data-testid="admin-channels-card" /> }));
 vi.mock("./AdminUsersCard", () => ({ AdminUsersCard: () => <div data-testid="admin-users-card" /> }));
 vi.mock("./AdminRoutingMatrixCard", () => ({ AdminRoutingMatrixCard: () => <div data-testid="admin-matrix-card" /> }));
@@ -108,12 +106,12 @@ describe("AdminMenu", () => {
     const { unmount } = render(<AdminMenu token="token-123" {...props} />);
     await user.click(screen.getByRole("button", { name: /Setup/ }));
     expect(screen.getByTestId("admin-matrix-card")).toBeVisible();
-    expect(screen.getByTestId("admin-roles-card")).toBeVisible();
+    expect(screen.getByTestId("admin-channels-card")).toBeVisible();
     expect(screen.queryByTestId("admin-devices-card")).not.toBeInTheDocument();
     unmount();
 
     render(<AdminMenu token="token-123" {...props} />);
-    expect(screen.getByTestId("admin-rooms-card")).toBeVisible();
+    expect(screen.getByTestId("admin-matrix-card")).toBeVisible();
   });
 
   it("opens Devices from the stations tile", async () => {

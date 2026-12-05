@@ -6,6 +6,8 @@ export type Role = {
   defaultSimpleView?: boolean;
   /** One login at a time; roles are shared by default. */
   exclusive?: boolean;
+  /** May switch the mic to always on (otherwise push to talk only). */
+  alwaysOnAllowed?: boolean;
 };
 
 /** Direct target for everyone logged in with a role (a role call). */
@@ -315,10 +317,7 @@ export type StreamDeckActionType =
   | "page_home"
   | "page_back";
 
-export type StreamDeckPageType =
-  | "manual"
-  | "all_roles"
-  | "all_party_lines";
+export type StreamDeckPageType = "manual" | "all_roles" | "all_party_lines";
 
 export type StreamDeckButtonAction = {
   type: StreamDeckActionType;

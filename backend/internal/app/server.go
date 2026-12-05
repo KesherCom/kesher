@@ -3798,7 +3798,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.internalErr(w, err)
 		return
 	}
-	session := s.sessions.CreateWithPlace(user, normalizePlaceID(req.PlaceID))
+	session := s.sessions.CreateWithPlace(user, loginPlaceID(req.PlaceID))
 	s.writeJSON(w, http.StatusOK, LoginResponse{
 		Token:                session.Token,
 		User:                 user,
@@ -3875,7 +3875,7 @@ func (s *Server) handleLoginTakeover(w http.ResponseWriter, r *http.Request) {
 		s.internalErr(w, err)
 		return
 	}
-	session := s.sessions.CreateWithPlace(user, normalizePlaceID(req.PlaceID))
+	session := s.sessions.CreateWithPlace(user, loginPlaceID(req.PlaceID))
 	s.writeJSON(w, http.StatusOK, LoginResponse{
 		Token:                session.Token,
 		User:                 user,
@@ -4588,6 +4588,7 @@ type upsertRoleRequest struct {
 	DefaultVoiceMode  string `json:"defaultVoiceMode"`
 	DefaultSimpleView bool   `json:"defaultSimpleView"`
 	Exclusive         *bool  `json:"exclusive,omitempty"`
+	AlwaysOnAllowed   *bool  `json:"alwaysOnAllowed,omitempty"`
 }
 
 type upsertRoomRequest struct {
@@ -4631,6 +4632,12 @@ func (s *Server) handleAdminRoles(w http.ResponseWriter, r *http.Request, sessio
 				return
 			}
 		}
+		if req.AlwaysOnAllowed != nil {
+			if err := s.store.SetRoleAlwaysOnAllowed(r.Context(), strings.TrimSpace(req.ID), *req.AlwaysOnAllowed); err != nil {
+				s.internalErr(w, err)
+				return
+			}
+		}
 		s.writeJSON(w, http.StatusCreated, map[string]bool{"ok": true})
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -4662,6 +4669,12 @@ func (s *Server) handleAdminRoleByID(w http.ResponseWriter, r *http.Request, ses
 		}
 		if req.Exclusive != nil {
 			if err := s.store.SetRoleExclusive(r.Context(), roleID, *req.Exclusive); err != nil {
+				s.internalErr(w, err)
+				return
+			}
+		}
+		if req.AlwaysOnAllowed != nil {
+			if err := s.store.SetRoleAlwaysOnAllowed(r.Context(), roleID, *req.AlwaysOnAllowed); err != nil {
 				s.internalErr(w, err)
 				return
 			}
@@ -5783,6 +5796,9 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			if !s.isInboundAllowed(r.Context(), session, e) {
 				continue
 			}
+			if e.Body == "always_on" && !s.alwaysOnAllowed(r.Context(), session) {
+				continue
+			}
 			if mediaReady && s.media != nil {
 				s.media.NoteVoiceStateTrigger()
 			}
@@ -6111,6 +6127,26 @@ func (s *Server) resolveRoleTargetID(ctx context.Context, target string) (string
 func (s *Server) sendRoutingStatus(token string, status RoutingStatusEvent) {
 	status.Timestamp = time.Now().UnixMilli()
 	s.hub.SendToToken(token, WSOutbound{Type: "status", Data: status})
+}
+
+// loginPlaceID: the place a user login claims. "station-" places belong to
+// approved stations only, so a browser cannot pose as one.
+func loginPlaceID(raw string) string {
+	place := normalizePlaceID(raw)
+	if strings.HasPrefix(place, "station-") {
+		return ""
+	}
+	return place
+}
+
+// alwaysOnAllowed: the role must be cleared for always on. Stations are
+// exempt: the admin sets their mode when approving them.
+func (s *Server) alwaysOnAllowed(ctx context.Context, session Session) bool {
+	if strings.HasPrefix(session.PlaceID, "station-") {
+		return true
+	}
+	allowed, err := s.store.RoleAlwaysOnAllowed(ctx, session.RoleID)
+	return err == nil && allowed
 }
 
 func (s *Server) isInboundAllowed(ctx context.Context, sender Session, e RoutedEvent) bool {

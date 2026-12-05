@@ -548,7 +548,15 @@ export async function adminLogin(pin: string): Promise<LoginSuccess> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ pin }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) {
+    const text = (await res.text()).trim();
+    if (res.status === 429) {
+      throw new Error(
+        "Too many wrong PINs. Admin login is locked for 1 minute.",
+      );
+    }
+    throw new Error(text === "forbidden" ? "Wrong PIN." : text);
+  }
   return (await res.json()) as LoginSuccess;
 }
 
@@ -621,6 +629,7 @@ export async function createRole(
     defaultVoiceMode?: string;
     defaultSimpleView?: boolean;
     exclusive?: boolean;
+    alwaysOnAllowed?: boolean;
   },
 ): Promise<void> {
   await apiMutation("/api/admin/roles", token, "POST", adminPin, payload);
@@ -635,6 +644,7 @@ export async function updateRole(
     defaultVoiceMode?: string;
     defaultSimpleView?: boolean;
     exclusive?: boolean;
+    alwaysOnAllowed?: boolean;
   },
 ): Promise<void> {
   await apiMutation(
